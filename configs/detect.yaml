@@ -1,0 +1,7 @@
+# Defaults for `objdet image`, `video` and `webcam`. Command-line options override this file.
+model: yolox-tiny        # yolox-nano (fastest), yolox-tiny, yolox-s (most accurate), or a path to an .onnx file
+score_threshold: 0.4     # raise it for fewer false alarms, lower it for fewer misses
+iou_threshold: 0.45      # boxes of the same class that overlap more than this are merged
+max_detections: 100
+threads: 0               # 0 = let ONNX Runtime choose
+classes: []              # for example [cat, dog]; empty keeps every class

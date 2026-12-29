@@ -1,0 +1,23 @@
+Object-Detection-System includes and downloads third-party work.
+
+Included in this repository
+---------------------------
+YOLOX model definition (src/objdet/_yolox/)
+    Copyright (c) Megvii Inc. All rights reserved.
+    Apache License 2.0, see LICENSES/YOLOX-Apache-2.0.txt
+    https://github.com/Megvii-BaseDetection/YOLOX, commit 6ddff4824372906469a7fae2dc3206c7aa4bbaee
+    Each file's header says how it was changed.
+
+Sample photos (examples/images/)
+    coffee.jpg by Rachel Michetti, cat.jpg by Stefan van der Walt, both CC0.
+    Taken from the scikit-image project, converted to JPEG.
+    examples/output/ holds the same photos with detections drawn on them.
+
+Downloaded on request, not included
+-----------------------------------
+YOLOX pretrained weights
+    Published by Megvii in the YOLOX 0.1.1rc0 release. Trained on the COCO dataset.
+
+BCCD blood-cell dataset (scripts/prepare_bccd.py)
+    Copyright (c) 2017 shenggan. MIT License, see LICENSES/BCCD-MIT.txt
+    https://github.com/Shenggan/BCCD_Dataset, commit d272fb14cdff6e473fafeeeba32aba5f560e9e43

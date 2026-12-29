@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=75,<82"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "object-detection-system"
+description = "CPU-first object detection: images, video and webcam, with evaluation and fine-tuning"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dynamic = ["version"]
+# Upper limits are deliberate. onnxruntime 1.23 is the last release with Intel Mac wheels.
+dependencies = [
+    "numpy>=1.26,<2",
+    "onnxruntime>=1.20,<1.24",
+    "opencv-python>=4.10,<4.12",
+    "pycocotools>=2.0.8,<3",
+    "pyyaml>=6,<7",
+]
+
+[project.optional-dependencies]
+# PyTorch 2.2.2 is the last release with Intel Mac wheels.
+train = ["torch==2.2.2", "onnx>=1.17,<1.18", "safetensors>=0.4.5,<1"]
+dev = ["pytest>=8,<9", "ruff>=0.8,<1"]
+
+[project.scripts]
+objdet = "objdet.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "objdet.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["network: needs the pretrained models, which are downloaded once"]
+
+[tool.ruff]
+line-length = 110
+src = ["src", "tests"]
+extend-exclude = ["src/objdet/_yolox"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]

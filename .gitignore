@@ -1,0 +1,30 @@
+# Environments and caches
+.venv/
+venv*/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Downloaded or generated: never committed
+weights/
+data/
+runs/
+outputs/
+*.onnx
+*.pth
+*.safetensors
+
+# Your own media stays private
+*.mp4
+*.mov
+*.avi
+*.mkv
+
+# Secrets and system files
+.env
+.env.*
+.DS_Store

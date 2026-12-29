@@ -1,0 +1,14 @@
+# Fine-tunes YOLOX-Nano on BCCD blood cells. Prepare the data first: python scripts/prepare_bccd.py
+train_images: data/bccd/train
+train_annotations: data/bccd/train.json
+val_images: data/bccd/val
+val_annotations: data/bccd/val.json
+output_dir: runs/bccd
+base_model: yolox-nano
+input_size: 416
+epochs: 30
+batch_size: 8
+learning_rate: 0.00125   # YOLOX's rule: 0.01 x batch size / 64
+warmup_epochs: 1
+evaluate_every: 2
+seed: 0
