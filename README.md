@@ -17,6 +17,7 @@ Finds and labels objects in images, video and live camera feeds on an ordinary C
 ## Features
 
 - Images, folders of images, video files and webcams
+- Live view at full camera speed, with objects followed from frame to frame
 - Annotated pictures and MP4 video, plus JSON and CSV results
 - Three pretrained models covering 80 everyday classes
 - Fine-tuning on any COCO-format dataset, with export to ONNX
@@ -55,18 +56,19 @@ objdet image photo.jpg --model yolox-s --score 0.3    # more accurate, more perm
 objdet image photo.jpg --classes cat dog              # only these classes
 objdet video clip.mp4 --every 3                       # analyse every third frame
 objdet webcam                                         # live preview; press q to stop
-objdet webcam --save-video --no-window --max-frames 300
+objdet webcam --ignore remote "traffic light"         # never report these
+objdet webcam --save-video                            # record it too
 objdet image photo.jpg --config configs/detect.yaml
 ```
 
 `detections.json` holds one entry per image or analysed frame. `detections.csv` holds one row per object:
 
 ```
-source,frame,label,class_id,score,x1,y1,x2,y2
-coffee.jpg,,cup,41,0.7906,160.0,6.7,426.3,274.8
+source,frame,track,label,class_id,score,x1,y1,x2,y2
+coffee.jpg,,,cup,41,0.7906,160.0,6.7,426.3,274.8
 ```
 
-Boxes are in pixels of the original image, measured from the top left.
+Boxes are in pixels of the original image, measured from the top left. In video and webcam results, `track` is a number that stays with one object.
 
 | Exit code | Meaning |
 |---|---|
@@ -75,13 +77,29 @@ Boxes are in pixels of the original image, measured from the top left.
 | 2 | Wrong input or settings |
 | 3 | The camera could not be opened |
 
+## Live view
+
+One thread reads the camera, one detects and one draws. A slow computer therefore lowers how often objects are checked, not how smooth the picture is.
+
+- The network takes the shape of your camera. A widescreen picture needs half the work of the square input, with the same scores.
+- At the start, the app measures your computer and picks the largest input it can run in 80 ms.
+- Each object collects evidence over time. A brief mistake is never shown, and a label changes only when a different one is clearly stronger.
+
+Effect of tracking, replayed on a 2,209-frame webcam recording from the first version:
+
+| | Without | With |
+|---|---|---|
+| Label changes on the same object | 92 | 2 |
+| Two labels on one object | 97 | 7 |
+| Box shake, median | 5.2 px | 1.0 px |
+
 ## Models
 
 | Name | Input | COCO AP (published) | Time per image (measured) | File |
 |---|---|---|---|---|
 | `yolox-nano` | 416 | 0.258 | 17 ms | 4 MB |
-| `yolox-tiny` (default) | 416 | 0.328 | 59 ms | 20 MB |
-| `yolox-s` | 640 | 0.405 | 213 ms | 36 MB |
+| `yolox-tiny` (default for files) | 416 | 0.328 | 59 ms | 20 MB |
+| `yolox-s` (default for webcam) | 640 | 0.405 | 213 ms | 36 MB |
 
 The accuracy column comes from the [YOLOX authors](https://github.com/Megvii-BaseDetection/YOLOX); I have not re-measured it. Times are medians on a two-core cloud CPU (Intel Xeon, 2.3 GHz). Your computer will differ.
 
@@ -102,16 +120,17 @@ pip install -r requirements-train.txt    # or requirements-dev.txt to skip the t
 pytest
 ```
 
-The tests cover the box arithmetic, bad input, tampered downloads, video, privacy of the output, the metrics, and a complete training run on generated shapes. Detection was also compared with the YOLOX authors' own code on nine model and image pairs, and every box matched.
+The tests cover the box arithmetic, tracking, the live view, bad input, tampered downloads, video, privacy of the output, the metrics, and a complete training run on generated shapes. Detection was also compared with the YOLOX authors' own code on nine model and image pairs, and every box matched.
 
 ## Limitations
 
 - The pretrained models know 80 classes. Anything else needs fine-tuning.
 - Small, crowded or partly hidden objects are often missed.
-- There is no tracking: an object in two video frames is counted twice.
+- Objects are followed by position. One that leaves and comes back gets a new number.
+- A phone and a remote can still be confused when only the back is visible. Use `--ignore` for things you do not own.
 - Video output has no sound.
 - PyTorch 2.2.2 and ONNX Runtime 1.23.2 are old versions, kept because they are the last with packages for Intel Macs. They no longer receive fixes, so do not put this behind a public upload form as it is.
-- Tested on Linux. The packages are available for Intel Macs, but a run on macOS and a physical webcam are still to be confirmed.
+- The automated tests run on Linux. The first version was also used with a real webcam on an Intel Mac.
 
 ## Licences
 

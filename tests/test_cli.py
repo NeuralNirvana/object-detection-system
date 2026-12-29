@@ -4,13 +4,15 @@ import csv
 import json
 import logging
 import shutil
+import time
 
 import cv2
 import numpy as np
 import pytest
 
-from objdet import pipeline
+from objdet import live, pipeline
 from objdet.cli import main
+from objdet.config import DetectConfig
 from objdet.detector import Detector
 from objdet.errors import ModelError
 
@@ -86,17 +88,107 @@ def test_video(nano, examples, tmp_path):
     assert not list((tmp_path / "out").glob(".partial-*"))
 
 
-def test_webcam_reads_frames_and_does_not_record_by_default(nano, examples, tmp_path, monkeypatch):
-    """A fake camera stands in for the hardware: the same reader, fed from a file."""
-    clip = tmp_path / "clip.mp4"
+@pytest.fixture
+def fake_camera(examples, tmp_path, monkeypatch):
+    """Camera 0 plays a clip at 30 frames per second, forever."""
+    clip = tmp_path / "camera.mp4"
     make_video(clip, cv2.imread(str(examples / "coffee.jpg")))
     real = cv2.VideoCapture
-    monkeypatch.setattr(cv2, "VideoCapture", lambda source: real(str(clip) if source == 0 else source))
+
+    class Camera:
+        def __init__(self, source):
+            self.live = source == 0
+            self.source = str(clip) if self.live else source
+            self.capture = real(self.source)
+
+        def read(self):
+            if self.live:
+                time.sleep(1 / 30)
+            ok, frame = self.capture.read()
+            if not ok and self.live:
+                self.capture = real(self.source)
+                ok, frame = self.capture.read()
+            return ok, frame
+
+        def __getattr__(self, name):
+            return getattr(self.capture, name)
+
+    monkeypatch.setattr(cv2, "VideoCapture", Camera)
+
+
+def test_webcam_follows_an_object_and_does_not_record_by_default(nano, fake_camera, tmp_path, capsys):
     out = tmp_path / "out"
-    assert run("webcam", "--no-window", "--max-frames", 3, "--model", nano, "--out", out) == 0
+    assert run("webcam", "--no-window", "--max-frames", 45, "--model", nano, "--out", out) == 0
     document = json.loads((out / "detections.json").read_text())
-    assert (document["source"], document["frames_read"]) == ("camera", 3)
+    assert (document["source"], document["frames_read"]) == ("camera", 45)
+    cups = [d for f in document["frames"] for d in f["detections"] if d["label"] == "cup"]
+    assert len(cups) > 5
+    assert len({d["track"] for d in cups}) == 1
     assert not (out / "annotated.mp4").exists()
+    assert "frames per second shown" in capsys.readouterr().out
+
+
+def test_slow_detection_does_not_slow_the_picture(nano, fake_camera, tmp_path, monkeypatch):
+    original = Detector.candidates
+
+    def slow(self, *args):
+        time.sleep(0.2)
+        return original(self, *args)
+
+    monkeypatch.setattr(Detector, "candidates", slow)
+    monkeypatch.setattr(cv2, "waitKey", lambda _: -1)
+    monkeypatch.setattr(cv2, "imshow", lambda *_: None)
+    monkeypatch.setattr(cv2, "destroyAllWindows", lambda: None)
+    config = DetectConfig(model=str(nano))
+    _, fps = pipeline.run_webcam(0, tmp_path / "out", config, max_frames=45)
+    assert fps > 20
+
+
+def test_a_detector_failure_ends_the_webcam_run(nano, fake_camera, tmp_path, monkeypatch):
+    def broken(*_):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(Detector, "candidates", broken)
+    with pytest.raises(RuntimeError, match="boom"):
+        pipeline.run_webcam(0, tmp_path / "out", DetectConfig(model=str(nano)), show=False, save_video=True)
+    assert not list((tmp_path / "out").glob("*"))
+
+
+def test_registry_models_take_the_shape_of_the_camera(nano, examples, monkeypatch):
+    monkeypatch.setattr(live, "resolve", lambda _: nano)
+    monkeypatch.setattr(live, "TARGET_SECONDS", 60)
+    widescreen = cv2.imread(str(examples / "coffee.jpg"))[30:367]
+    frame = cv2.resize(widescreen, (1280, 720))
+    detector = live.live_detector(DetectConfig(model="yolox-nano"), frame)
+    assert detector.input_size == (384, 640)
+    wide = detector.detect(frame)[0]
+    square = Detector(nano, input_size=(640, 640)).detect(frame)[0]
+    assert (wide.label, square.label) == ("cup", "cup")
+    assert wide.score == pytest.approx(square.score, abs=0.05)
+    assert (wide.x1, wide.x2) == pytest.approx((square.x1, square.x2), abs=8)
+    monkeypatch.setattr(live, "TARGET_SECONDS", 0)
+    assert live.live_detector(DetectConfig(model="yolox-nano"), frame).input_size == (256, 416)
+
+
+def test_one_object_with_two_names_becomes_one_candidate(nano, monkeypatch):
+    boxes = np.array([[0, 0, 50, 100], [0, 0, 52, 100], [200, 0, 250, 100]], np.float32)
+    scores = np.zeros((3, 80), np.float32)
+    phone, remote = 67, 65
+    scores[0, phone], scores[1, remote], scores[2, remote] = 0.7, 0.6, 0.5
+    detector = Detector(nano)
+    monkeypatch.setattr(detector, "_run", lambda _: (boxes, scores))
+    found = detector.candidates(np.zeros((10, 10, 3), np.uint8), 0.3)
+    assert [int(c.scores.argmax()) for c in found] == [phone, remote]
+    assert len(detector.detect(np.zeros((10, 10, 3), np.uint8), score_threshold=0.3)) == 3
+
+
+def test_ignored_classes_give_way_to_the_next_best(nano, examples):
+    image = cv2.imread(str(examples / "coffee.jpg"))
+    usual = {d.label for d in Detector(nano, score_threshold=0.1).detect(image)}
+    assert "cup" in usual
+    without = Detector(nano, score_threshold=0.1, ignore=["cup"]).detect(image)
+    assert "cup" not in {d.label for d in without}
+    assert Detector(nano, only=["cup"]).detect(image)[0].label == "cup"
 
 
 def test_missing_camera_has_its_own_exit_code(tmp_path, capsys):

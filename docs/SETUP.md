@@ -3,7 +3,7 @@
 ## Requirements
 
 - Python 3.11 or 3.12. Python 3.13 does not work, because the last PyTorch for Intel Macs does not support it.
-- About 400 MB of disk space for detection, or 1 GB with training on a Mac. On Linux, PyTorch adds several GB of unused GPU libraries.
+- About 450 MB of disk space for detection, or 1 GB with training on a Mac. On Linux, PyTorch adds several GB of unused GPU libraries.
 - macOS 13 or newer on an Intel Mac. No graphics card is needed.
 
 ## Install

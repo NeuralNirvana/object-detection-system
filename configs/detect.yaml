@@ -5,3 +5,4 @@ iou_threshold: 0.45      # boxes of the same class that overlap more than this a
 max_detections: 100
 threads: 0               # 0 = let ONNX Runtime choose
 classes: []              # for example [cat, dog]; empty keeps every class
+ignore: []               # for example [remote]; these are never reported

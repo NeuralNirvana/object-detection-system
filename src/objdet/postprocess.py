@@ -63,24 +63,26 @@ def select(
     score_threshold: float,
     iou_threshold: float,
     max_detections: int,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Keep each box's best class, drop weak boxes, then suppress duplicates within each class.
-
-    Returns boxes, scores and class ids, best score first.
-    """
+) -> np.ndarray:
+    """Drop weak boxes, then suppress duplicates within each class. Returns indices, best first."""
     class_ids = scores.argmax(axis=1)
     best = scores[np.arange(len(scores)), class_ids]
-    mask = (best >= score_threshold) & np.isfinite(boxes).all(axis=1)
-    boxes, best, class_ids = boxes[mask], best[mask], class_ids[mask]
-    if len(best) > MAX_CANDIDATES:
-        top = np.argsort(-best, kind="stable")[:MAX_CANDIDATES]
-        boxes, best, class_ids = boxes[top], best[top], class_ids[top]
-    kept = [
-        np.flatnonzero(class_ids == c)[nms(boxes[class_ids == c], best[class_ids == c], iou_threshold)]
-        for c in np.unique(class_ids)
-    ]
+    index = np.flatnonzero((best >= score_threshold) & (best > 0) & np.isfinite(boxes).all(axis=1))
+    if len(index) > MAX_CANDIDATES:
+        index = index[np.argsort(-best[index], kind="stable")[:MAX_CANDIDATES]]
+    kept = []
+    for c in np.unique(class_ids[index]):
+        members = index[class_ids[index] == c]
+        kept.append(members[nms(boxes[members], best[members], iou_threshold)])
     if not kept:
-        return np.zeros((0, 4), np.float32), np.zeros(0, np.float32), np.zeros(0, np.int64)
-    index = np.concatenate(kept)
-    index = index[np.argsort(-best[index], kind="stable")][:max_detections]
-    return boxes[index], best[index], class_ids[index]
+        return np.zeros(0, np.int64)
+    merged = np.concatenate(kept)
+    return merged[np.argsort(-best[merged], kind="stable")][:max_detections]
+
+
+def merge_classes(boxes: np.ndarray, index: np.ndarray, iou_threshold: float = 0.65) -> np.ndarray:
+    """Keep one box where two classes claim the same object, as with a phone also called a remote."""
+    if not len(index):
+        return index
+    order = np.arange(len(index), 0, -1, dtype=np.float32)
+    return index[nms(boxes[index], order, iou_threshold)]

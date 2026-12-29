@@ -22,6 +22,8 @@ image, video or camera
 
 `pipeline.py` connects these steps for each kind of input, and `cli.py` is a thin layer above it.
 
+Video and webcam add `tracking.py` between detection and drawing. It matches boxes by position only, since the label is the unreliable part, and averages the scores of every class over time. `live.py` runs the webcam in three threads that share only the newest frame.
+
 Training is a separate path that ends in the same place:
 
 ```

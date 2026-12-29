@@ -10,7 +10,7 @@ from typing import Any
 
 from .types import Detection
 
-CSV_COLUMNS = ("source", "frame", "label", "class_id", "score", "x1", "y1", "x2", "y2")
+CSV_COLUMNS = ("source", "frame", "track", "label", "class_id", "score", "x1", "y1", "x2", "y2")
 
 
 def _csv_safe(text: str) -> str:
@@ -30,8 +30,8 @@ def write_csv(path: Path, rows: Iterable[tuple[str, int | None, Detection]]) -> 
         writer = csv.writer(handle)
         writer.writerow(CSV_COLUMNS)
         for source, frame, d in rows:
-            where = "" if frame is None else frame
+            position = ["" if v is None else v for v in (frame, d.track_id)]
             box = d.as_dict()["box"].values()
             writer.writerow(
-                [_csv_safe(source), where, _csv_safe(d.label), d.class_id, round(d.score, 4), *box]
+                [_csv_safe(source), *position, _csv_safe(d.label), d.class_id, round(d.score, 4), *box]
             )

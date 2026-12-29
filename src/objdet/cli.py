@@ -28,8 +28,8 @@ def _parser() -> argparse.ArgumentParser:
     detection.add_argument("--score", type=float, dest="score_threshold", help="minimum score, 0 to 1")
     detection.add_argument("--iou", type=float, dest="iou_threshold", help="overlap at which boxes merge")
     detection.add_argument("--classes", nargs="+", metavar="NAME", help="keep only these classes")
+    detection.add_argument("--ignore", nargs="+", metavar="NAME", help="never report these classes")
     frames = argparse.ArgumentParser(add_help=False)
-    frames.add_argument("--every", type=int, default=1, metavar="N", help="detect on every Nth frame")
     frames.add_argument("--max-frames", type=int, metavar="N", help="stop after N frames")
 
     p = commands.add_parser("image", parents=[detection], help="one image, or every image in a folder")
@@ -38,6 +38,7 @@ def _parser() -> argparse.ArgumentParser:
 
     p = commands.add_parser("video", parents=[detection, frames], help="a video file")
     p.add_argument("source", type=Path)
+    p.add_argument("--every", type=int, default=1, metavar="N", help="detect on every Nth frame")
     p.add_argument("--out", type=Path, default=Path("outputs/video"))
 
     p = commands.add_parser("webcam", parents=[detection, frames], help="a live camera")
@@ -63,7 +64,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _detect_config(args: argparse.Namespace) -> config.DetectConfig:
-    keys = ("model", "score_threshold", "iou_threshold", "threads", "classes")
+    keys = ("model", "score_threshold", "iou_threshold", "threads", "classes", "ignore")
     return config.load(config.DetectConfig, args.config, {k: getattr(args, k, None) for k in keys})
 
 
@@ -79,22 +80,31 @@ def _run(args: argparse.Namespace) -> int:
 
     from . import pipeline
 
+    if args.command == "webcam" and args.model is None and args.config is None:
+        args.model = "yolox-s"
     settings = _detect_config(args)
-    if args.command == "image":
-        summary = pipeline.run_images(args.source, args.out, settings)
-        unit = "image"
-    else:
-        camera = args.command == "webcam"
-        summary = pipeline.run_video(
-            args.camera if camera else args.source,
+    if args.command == "webcam":
+        summary, fps = pipeline.run_webcam(
+            args.camera,
             args.out,
             settings,
-            every=args.every,
+            save_video=args.save_video,
             max_frames=args.max_frames,
-            show=camera and not args.no_window,
-            save_video=args.save_video if camera else True,
+            show=not args.no_window,
+        )
+        print(
+            f"{fps:.0f} frames per second shown, {summary.ms_per_image:.0f} ms per detection. "
+            f"Results are in {args.out}"
+        )
+        return 0
+    if args.command == "video":
+        summary = pipeline.run_video(
+            args.source, args.out, settings, every=args.every, max_frames=args.max_frames
         )
         unit = "frame"
+    else:
+        summary = pipeline.run_images(args.source, args.out, settings)
+        unit = "image"
     print(
         f"{summary.processed} {unit}(s), {summary.detections} detection(s), "
         f"{summary.ms_per_image:.0f} ms per {unit} analysed. Results are in {args.out}"

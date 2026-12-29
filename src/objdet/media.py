@@ -81,15 +81,16 @@ class VideoSource:
                     "> Camera, then restart the terminal."
                 )
             raise InputError(f"'{source.name}' is not a readable video")
-        self._first: np.ndarray | None = first
+        self.first = first
+        self._pending: np.ndarray | None = first
         self.height, self.width = first.shape[:2]
         fps = self._capture.get(cv2.CAP_PROP_FPS)
         self.fps = fps if np.isfinite(fps) and 1 <= fps <= 240 else FALLBACK_FPS
 
     def frames(self) -> Iterator[np.ndarray]:
-        if self._first is not None:
-            first, self._first = self._first, None
-            yield first
+        if self._pending is not None:
+            pending, self._pending = self._pending, None
+            yield pending
         while True:
             ok, frame = self._capture.read()
             if not ok:

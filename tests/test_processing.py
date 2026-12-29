@@ -5,7 +5,7 @@ import pytest
 
 from objdet.annotate import draw
 from objdet.labels import COCO_CLASSES
-from objdet.postprocess import decode, nms, prediction_count, select
+from objdet.postprocess import decode, merge_classes, nms, prediction_count, select
 from objdet.preprocess import PAD_VALUE, letterbox, to_blob
 from objdet.types import Detection
 
@@ -67,18 +67,24 @@ def test_nms_handles_boxes_without_area():
 def test_select_does_not_merge_different_classes():
     boxes = np.array([[0, 0, 10, 10]] * 3, np.float32)
     scores = np.array([[0.9, 0], [0, 0.8], [0.7, 0]], np.float32)
-    _, best, classes = select(boxes, scores, 0.1, 0.5, 100)
-    assert best == pytest.approx([0.9, 0.8])
-    assert classes.tolist() == [0, 1]
+    assert select(boxes, scores, 0.1, 0.5, 100).tolist() == [0, 1]
 
 
 def test_select_applies_threshold_and_limit_and_drops_broken_boxes():
     boxes = np.array([[i * 20, 0, i * 20 + 10, 10] for i in range(5)], np.float32)
     boxes[0] = np.nan
-    scores = np.array([[0.99], [0.9], [0.8], [0.7], [0.1]], np.float32)
-    assert select(boxes, scores, 0.5, 0.5, 100)[1] == pytest.approx([0.9, 0.8, 0.7])
-    assert select(boxes, scores, 0.5, 0.5, 2)[1] == pytest.approx([0.9, 0.8])
-    assert [len(part) for part in select(boxes, scores, 1.0, 0.5, 100)] == [0, 0, 0]
+    scores = np.array([[0.99], [0.8], [0.9], [0.7], [0.1]], np.float32)
+    assert select(boxes, scores, 0.5, 0.5, 100).tolist() == [2, 1, 3]
+    assert select(boxes, scores, 0.5, 0.5, 2).tolist() == [2, 1]
+    assert select(boxes, scores, 1.0, 0.5, 100).tolist() == []
+    assert select(boxes, 0 * scores, 0.0, 0.5, 100).tolist() == []
+
+
+def test_merge_classes_keeps_the_stronger_of_two_names_for_one_object():
+    phone, remote, table = [0, 0, 10, 20], [0, 0, 11, 20], [-50, -50, 90, 90]
+    boxes = np.array([table, remote, phone], np.float32)
+    assert merge_classes(boxes, np.array([2, 1, 0])).tolist() == [2, 0]
+    assert merge_classes(boxes, np.zeros(0, np.int64)).tolist() == []
 
 
 def test_draw_changes_a_copy_even_when_the_box_touches_every_edge():

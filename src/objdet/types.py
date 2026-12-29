@@ -17,9 +17,11 @@ class Detection:
     y1: float
     x2: float
     y2: float
+    track_id: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        track = {} if self.track_id is None else {"track": self.track_id}
+        return track | {
             "label": self.label,
             "class_id": self.class_id,
             "score": round(self.score, 4),

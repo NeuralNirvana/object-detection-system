@@ -20,6 +20,7 @@ class DetectConfig:
     max_detections: int = 100
     threads: int = 0
     classes: tuple[str, ...] = ()
+    ignore: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _between("score_threshold", self.score_threshold, 0, 1)

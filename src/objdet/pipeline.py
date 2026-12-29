@@ -7,19 +7,18 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-import cv2
-
 from . import results
 from .annotate import draw
 from .config import DetectConfig
 from .detector import Detector
 from .errors import ConfigError, InputError
+from .live import watch
 from .media import VideoSink, VideoSource, find_images, read_image, write_image
 from .models import resolve
+from .tracking import Tracker
 from .types import Detection
 
 log = logging.getLogger(__name__)
-WINDOW = "objdet (press q to stop)"
 
 
 @dataclass(frozen=True)
@@ -32,33 +31,16 @@ class Summary:
     ms_per_image: float
 
 
-class Runner:
-    """A detector plus the class filter from the config."""
-
-    def __init__(self, config: DetectConfig) -> None:
-        self.model_name = Path(config.model).name
-        self.detector = Detector(
-            resolve(config.model),
-            score_threshold=config.score_threshold,
-            iou_threshold=config.iou_threshold,
-            max_detections=config.max_detections,
-            threads=config.threads,
-        )
-        if unknown := sorted(set(config.classes) - set(self.detector.class_names)):
-            raise ConfigError(f"the model has no class named: {', '.join(unknown)}")
-        self._wanted = set(config.classes)
-        self._seconds, self._calls = 0.0, 0
-
-    def detect(self, image) -> list[Detection]:
-        start = time.perf_counter()
-        found = self.detector.detect(image)
-        self._seconds += time.perf_counter() - start
-        self._calls += 1
-        return [d for d in found if not self._wanted or d.label in self._wanted]
-
-    @property
-    def ms_per_image(self) -> float:
-        return 1000 * self._seconds / max(1, self._calls)
+def build_detector(config: DetectConfig) -> Detector:
+    return Detector(
+        resolve(config.model),
+        score_threshold=config.score_threshold,
+        iou_threshold=config.iou_threshold,
+        max_detections=config.max_detections,
+        threads=config.threads,
+        only=config.classes,
+        ignore=config.ignore,
+    )
 
 
 def run_images(source: Path, out: Path, config: DetectConfig) -> Summary:
@@ -67,8 +49,8 @@ def run_images(source: Path, out: Path, config: DetectConfig) -> Summary:
     root = source if source.is_dir() else source.parent
     if source.is_dir() and out.resolve().is_relative_to(source.resolve()):
         raise InputError("the output folder must be outside the input folder")
-    runner = Runner(config)
-    images, rows, errors = [], [], []
+    detector = build_detector(config)
+    images, rows, errors, seconds = [], [], [], 0.0
     for path in paths:
         name = path.relative_to(root).as_posix()
         try:
@@ -77,7 +59,9 @@ def run_images(source: Path, out: Path, config: DetectConfig) -> Summary:
             log.warning("skipped: %s", error)
             errors.append({"source": name, "error": str(error)})
             continue
-        found = runner.detect(image)
+        start = time.perf_counter()
+        found = detector.detect(image)
+        seconds += time.perf_counter() - start
         # Other types keep their suffix too, so a.jpg and a.png do not overwrite each other.
         annotated = f"annotated/{name}" + ("" if path.suffix.lower() == ".jpg" else ".jpg")
         write_image(out / annotated, draw(image, found))
@@ -94,87 +78,96 @@ def run_images(source: Path, out: Path, config: DetectConfig) -> Summary:
     results.write_json(
         out / "detections.json",
         {
-            "model": runner.model_name,
+            "model": Path(config.model).name,
             "score_threshold": config.score_threshold,
             "images": images,
             "errors": errors,
         },
     )
     results.write_csv(out / "detections.csv", rows)
-    return Summary(len(images), len(errors), len(rows), runner.ms_per_image)
+    return Summary(len(images), len(errors), len(rows), 1000 * seconds / max(1, len(images)))
 
 
 def run_video(
-    source: Path | int,
-    out: Path,
-    config: DetectConfig,
-    *,
-    every: int = 1,
-    max_frames: int | None = None,
-    show: bool = False,
-    save_video: bool = True,
+    source: Path, out: Path, config: DetectConfig, *, every: int = 1, max_frames: int | None = None
 ) -> Summary:
-    """Detect in a video file or a camera stream.
-
-    With `every` = N, detection runs on every Nth frame and its boxes stay on screen until the next
-    one. Only the frames that were actually analysed appear in the JSON and CSV.
-    """
+    """Label a video file. With `every` = N, objects are detected on every Nth frame and followed
+    in between. Only the analysed frames appear in the JSON and CSV."""
     if every < 1 or (max_frames is not None and max_frames < 1):
         raise ConfigError("--every and --max-frames must be at least 1")
     video = VideoSource(source)
-    name = "camera" if isinstance(source, int) else source.name
-    sink = None
-    completed = False
-    frames, rows, count = [], [], 0
+    sink, finished = None, False
+    log_of_frames, seconds, count = ResultLog(source.name), 0.0, 0
     try:
-        runner = Runner(config)
-        if save_video:
-            sink = VideoSink(out / "annotated.mp4", video.fps, video.width, video.height)
-        found: list[Detection] = []
-        try:
-            for index, frame in enumerate(video.frames()):
-                if max_frames is not None and index >= max_frames:
-                    break
-                if index % every == 0:
-                    found = runner.detect(frame)
-                    frames.append({"frame": index, "detections": [d.as_dict() for d in found]})
-                    rows += [(name, index, d) for d in found]
-                annotated = draw(frame, found) if (sink or show) else frame
-                if sink:
-                    sink.write(annotated)
-                count += 1
-                if show and _window_closed(annotated):
-                    break
-        except KeyboardInterrupt:  # Ctrl+C is the normal way to stop a camera
-            log.info("stopped after %d frames", count)
-        completed = True
+        detector = build_detector(config)
+        tracker = Tracker(detector.class_names, config.score_threshold, confirm_after=0)
+        sink = VideoSink(out / "annotated.mp4", video.fps, video.width, video.height)
+        for index, frame in enumerate(video.frames()):
+            if max_frames is not None and index >= max_frames:
+                break
+            moment = index / video.fps
+            if index % every == 0:
+                start = time.perf_counter()
+                tracker.update(detector.candidates(frame, tracker.lowest_useful_score), moment)
+                seconds += time.perf_counter() - start
+                log_of_frames.add(index, tracker.visible(moment, video.width, video.height))
+            sink.write(draw(frame, tracker.visible(moment, video.width, video.height)))
+            count += 1
+        finished = True
     finally:
         video.close()
         if sink:
-            sink.close(keep=completed)
-        if show:
-            cv2.destroyAllWindows()
-    results.write_json(
-        out / "detections.json",
-        {
-            "model": runner.model_name,
-            "score_threshold": config.score_threshold,
-            "source": name,
-            "fps": round(video.fps, 3),
-            "width": video.width,
-            "height": video.height,
-            "frames_read": count,
-            "detected_every": every,
-            "frames": frames,
-        },
+            sink.close(keep=finished)
+    log_of_frames.save(out, config, video, count)
+    analysed = len(log_of_frames.frames)
+    return Summary(count, 0, len(log_of_frames.rows), 1000 * seconds / max(1, analysed))
+
+
+def run_webcam(
+    camera: int,
+    out: Path,
+    config: DetectConfig,
+    *,
+    save_video: bool = False,
+    max_frames: int | None = None,
+    show: bool = True,
+) -> tuple[Summary, float]:
+    """Returns the summary and the frames shown per second."""
+    if max_frames is not None and max_frames < 1:
+        raise ConfigError("--max-frames must be at least 1")
+    log_of_frames = ResultLog("camera")
+    record_to = out / "annotated.mp4" if save_video else None
+    video, shown, fps, seconds = watch(
+        camera, config, log_of_frames.add, record_to=record_to, max_frames=max_frames, show=show
     )
-    results.write_csv(out / "detections.csv", rows)
-    return Summary(count, 0, len(rows), runner.ms_per_image)
+    log_of_frames.save(out, config, video, shown)
+    return Summary(shown, 0, len(log_of_frames.rows), 1000 * seconds), fps
 
 
-def _window_closed(frame) -> bool:
-    try:
-        cv2.imshow(WINDOW, frame)
-        return cv2.waitKey(1) & 0xFF == ord("q")
-    except cv2.error as error:
-        raise InputError("no display is available; run again with --no-window") from error
+class ResultLog:
+    """Collects the objects of each analysed frame and writes them as JSON and CSV."""
+
+    def __init__(self, source: str) -> None:
+        self.source = source
+        self.frames: list[dict] = []
+        self.rows: list[tuple[str, int, Detection]] = []
+
+    def add(self, index: int, objects: list[Detection]) -> None:
+        self.frames.append({"frame": index, "detections": [d.as_dict() for d in objects]})
+        self.rows += [(self.source, index, d) for d in objects]
+
+    def save(self, out: Path, config: DetectConfig, video: VideoSource, count: int) -> None:
+        results.write_json(
+            out / "detections.json",
+            {
+                "model": Path(config.model).name,
+                "score_threshold": config.score_threshold,
+                "source": self.source,
+                "fps": round(video.fps, 3),
+                "width": video.width,
+                "height": video.height,
+                "frames_read": count,
+                "frames": self.frames,
+            },
+        )
+        results.write_csv(out / "detections.csv", self.rows)
