@@ -13,6 +13,10 @@ Sample photos (examples/images/)
     Taken from the scikit-image project, converted to JPEG.
     examples/output/ holds the same photos with detections drawn on them.
 
+Sample microscopy image (examples/output/blood-cells.jpg)
+    BloodImage_00007.jpg from the BCCD test split, with detections drawn on it.
+    Copyright (c) 2017 shenggan. MIT License, see LICENSES/BCCD-MIT.txt
+
 Downloaded on request, not included
 -----------------------------------
 YOLOX pretrained weights

@@ -1,5 +1,7 @@
 # Object Detection System
 
+[![CI](https://github.com/NeuralNirvana/object-detection-system/actions/workflows/ci.yml/badge.svg)](https://github.com/NeuralNirvana/object-detection-system/actions/workflows/ci.yml)
+
 Finds and labels objects in images, video and live camera feeds on an ordinary CPU, and can be fine-tuned on your own classes. It covers the whole path: detection, evaluation with standard COCO metrics, and training.
 
 ![A coffee cup, two spoon boxes and a table, detected with scores](examples/output/coffee.jpg)
@@ -7,6 +9,10 @@ Finds and labels objects in images, video and live camera feeds on an ordinary C
 *Real output from `yolox-s`. It finds one spoon twice, a typical mistake for a detector of this size.*
 
 **Measured result:** a 0.9-million-parameter model, fine-tuned here on 205 blood-cell photos, reaches **AP50 0.911 and AP 0.620** on 72 test images it never saw. Training took 14 minutes on two CPU cores. [How it was measured](docs/TRAINING.md)
+
+![Red cells, a white cell and a platelet, detected with scores](examples/output/blood-cells.jpg)
+
+*The fine-tuned model on one of those test images.*
 
 ## Features
 
@@ -22,6 +28,9 @@ Finds and labels objects in images, video and live camera feeds on an ordinary C
 You need Python 3.11 or 3.12. On an Intel Mac you need macOS 13 or newer.
 
 ```bash
+git clone https://github.com/NeuralNirvana/object-detection-system.git
+cd object-detection-system
+
 python3.11 -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
@@ -111,10 +120,15 @@ The tests cover the box arithmetic, bad input, tampered downloads, video, privac
 | This project's own code | Not chosen yet, so all rights are reserved |
 | YOLOX model code in `src/objdet/_yolox/` | Apache-2.0 |
 | Sample photos | CC0 |
+| Blood-cell example picture | MIT, from BCCD |
 | YOLOX weights (downloaded) | Published with the Apache-2.0 YOLOX project |
 | BCCD dataset (downloaded) | MIT |
 
 Apache-2.0 allows commercial use. Two points to check before a commercial release: the weights were trained on COCO, whose photos come from Flickr under their owners' terms, and the OpenCV package bundles FFmpeg and Qt under the LGPL. Details are in [NOTICE](NOTICE).
+
+## Author
+
+Harjas Singh Khanuja, B.Tech Computer Science student at UPES, Dehradun. Built with AI assistance (Claude).
 
 ## More
 
